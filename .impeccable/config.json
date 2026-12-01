@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "gradient-text",
+        "value": "*",
+        "files": [
+          "src/styles.css"
+        ],
+        "createdAt": "2026-12-01T04:48:42.612Z",
+        "reason": "Model decision: user asked the site to 'look like my github'; the name gradient copies the animated gradient on the name in their GitHub profile hero.svg. Not explicitly confirmed by the user."
+      }
+    ]
+  }
+}
