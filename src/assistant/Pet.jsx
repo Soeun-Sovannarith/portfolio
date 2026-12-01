@@ -3,7 +3,8 @@ import { ask, suggestions } from './brain.js'
 import { frames, SW, SH } from './catSprite.js'
 
 // Bit: the assistant as a cat that lives along the bottom edge of the page.
-// It walks, runs, sits, meows, sleeps and chases a ball of yarn. Click it and
+// It walks, runs, sits, meows, sleeps, chases a ball of yarn, and now and then
+// climbs a wall and backflips off it. Click it and
 // it sits down and takes a question.
 
 const WIDTH = 96
@@ -44,7 +45,7 @@ export default function Pet() {
   const button = useRef(null)
   const input = useRef(null)
   const timer = useRef(0)
-  const sim = useRef({ x: 0, tx: 0, state: 'sit', t: 2, hold: false, hop: 0, bx: 0, btx: 0, kicks: 0, last: '', swipe: 0 })
+  const sim = useRef({ x: 0, tx: 0, state: 'sit', t: 2, hold: false, hop: 0, bx: 0, btx: 0, kicks: 0, last: '', swipe: 0, wall: 1, phase: '', cy: 0, h0: 0, u: 0, x0: 0, rot: 0 })
   const [open, setOpen] = useState(false)
   const [place, setPlace] = useState({ dx: 0, max: 400, width: 352 })
   const [value, setValue] = useState('')
@@ -72,6 +73,13 @@ export default function Pet() {
       if (state === 'sit') s.t = 3 + Math.random() * 4
       if (state === 'meow') s.t = 1.7
       if (state === 'sleep') s.t = 9 + Math.random() * 7
+      if (state === 'climb') {
+        // head for whichever wall is nearer, climb it, then backflip off
+        s.wall = s.x + WIDTH / 2 > W / 2 ? 1 : -1
+        s.phase = 'approach'
+        s.cy = 0
+        s.h0 = Math.min(window.innerHeight * 0.5, 380)
+      }
       if (state === 'play') {
         s.kicks = 0
         s.bx = s.x + WIDTH / 2
@@ -86,6 +94,7 @@ export default function Pet() {
         ['sit', 18],
         ['meow', 10],
         ['play', 14],
+        ['climb', s.last === 'climb' ? 0 : 13],
         ['sleep', s.last === 'sleep' ? 0 : 10],
       ]
       let r = Math.random() * menu.reduce((a, m) => a + m[1], 0)
@@ -109,7 +118,48 @@ export default function Pet() {
       last = now
       let shown = s.state
       // ?still&cat=<state> holds one pose (used for screenshots)
-      if (s.hold || still) shown = (still && forced) || 'sit'
+      const onWall = s.state === 'climb' && s.phase !== 'approach'
+      if (still && forced === 'climb') {
+        s.wall = 1
+        s.cy = 220
+        s.rot = -90
+        shown = 'walk'
+      } else if (s.hold || still) shown = onWall ? 'walk' : (still && forced) || 'sit'
+      else if (s.state === 'climb') {
+        if (s.phase === 'approach') {
+          shown = 'run'
+          if (go(s.wall > 0 ? maxX() : 8, 230, dt)) {
+            s.phase = 'up'
+            el.style.setProperty('--face', s.wall)
+          }
+        } else if (s.phase === 'up') {
+          // paws on the wall, head up
+          shown = 'walk'
+          s.rot = s.wall * -90
+          s.cy += 95 * dt
+          if (s.cy >= s.h0) {
+            s.phase = 'flip'
+            s.u = 0
+            s.x0 = s.x
+          }
+        } else {
+          // push off and turn over backwards, landing on all fours
+          shown = 'flip'
+          s.u += dt / 0.95
+          const u = Math.min(1, s.u)
+          s.x = s.x0 - s.wall * 230 * u
+          s.cy = s.h0 * (1 - u * u) + 70 * Math.sin(Math.PI * u)
+          s.rot = s.wall * (-90 - 270 * u)
+          if (s.u >= 1) {
+            s.cy = 0
+            s.rot = 0
+            s.hop = 0.5
+            s.last = 'climb'
+            enter('meow')
+            shown = 'meow'
+          }
+        }
+      }
       else if (s.state === 'walk') go(s.tx, 55, dt) && next()
       else if (s.state === 'run') go(s.tx, 210, dt) && next()
       else if (s.state === 'play') {
@@ -128,7 +178,7 @@ export default function Pet() {
       }
       s.x = Math.min(maxX(), Math.max(8, s.x))
       s.hop = Math.max(0, s.hop - dt * 2.6)
-      el.dataset.state = shown === 'play' ? 'run' : shown
+      el.dataset.state = shown === 'play' || shown === 'flip' ? 'run' : shown
 
       // pick the sprite frame for this moment
       clock += dt
@@ -137,6 +187,7 @@ export default function Pet() {
       let fps = 1.6
       if (shown === 'walk') [set, fps] = [frames.walk, 8]
       else if (shown === 'run') [set, fps] = [frames.run, 9]
+      else if (shown === 'flip') [set, fps] = [[frames.run[1]], 1]
       else if (shown === 'play') [set, fps] = s.swipe > 0 ? [frames.swipe, 8] : [frames.run, 9]
       else if (shown === 'meow') [set, fps] = [frames.meow, 2.4]
       else if (shown === 'sleep') [set, fps] = [frames.sleep, 0.8]
@@ -144,7 +195,11 @@ export default function Pet() {
       if (shown === 'sit' && clock % 3.4 < 0.16) img = frames.sitBlink
       if (el.classList.contains('is-thinking')) img = frames.meow[Math.floor(clock * 5) % 2]
       ctx.putImageData(img, 0, 0)
-      el.style.transform = `translate(${s.x}px, ${-Math.sin(s.hop * Math.PI) * 22}px)`
+      // on the wall the sprite is turned on its side, so nudge it until its paws touch the edge
+      const side = Math.abs(Math.sin((s.rot * Math.PI) / 180))
+      const lift = Math.sin(s.hop * Math.PI) * 22 + s.cy + side * 12
+      el.style.transform = `translate(${s.x + s.wall * 18 * side * (s.phase === 'up' ? 1 : 0)}px, ${-lift}px)`
+      el.style.setProperty('--rot', `${s.rot}deg`)
       const playing = s.state === 'play' && !s.hold && !still
       ball.style.opacity = playing ? 1 : 0
       ball.style.transform = `translateX(${s.bx - 11}px) rotate(${s.bx * 4}deg)`
@@ -173,6 +228,13 @@ export default function Pet() {
       dx: Math.min(W - 12 - width - s.x, Math.max(12 - s.x, WIDTH / 2 - width / 2)),
       max: Math.max(220, window.innerHeight - 130),
     })
+    // if it was up the wall, it drops back to the floor to listen
+    if (s.state === 'climb') {
+      s.state = 'sit'
+      s.t = 3
+    }
+    s.cy = 0
+    s.rot = 0
     s.hold = true
     setGreeted(true)
     setOpen(true)

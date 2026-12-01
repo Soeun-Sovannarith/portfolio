@@ -1264,7 +1264,7 @@ html[data-theme='light'] .flow.agent {
   width: 96px;
   height: 72px;
   image-rendering: pixelated;
-  transform: scaleX(var(--face));
+  transform: rotate(var(--rot, 0deg)) scaleX(var(--face));
   filter: drop-shadow(0 3px 0 rgb(0 0 0 / 0.25));
   transition: filter 0.2s;
 }
